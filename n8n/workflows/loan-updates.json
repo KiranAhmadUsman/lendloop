@@ -1,0 +1,395 @@
+{
+  "id": "lendloopLoanUpdates",
+  "name": "LendLoop: loan updates",
+  "active": true,
+  "nodes": [
+    {
+      "id": "bb37030f-b58d-5879-b8be-7f4c7d777cba",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-update",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "6d0f7a52-4c0b-4b8c-9a0e-1f7d5f0f2a11"
+    },
+    {
+      "id": "94f6271e-a470-58f1-9b7d-aabc29f17039",
+      "name": "Read exact body",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "data",
+        "destinationKey": "rawBody",
+        "options": {
+          "keepSource": "json"
+        }
+      }
+    },
+    {
+      "id": "c5b7b79c-bc7c-5078-924a-931697724a68",
+      "name": "Expected signature",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.headers[\"x-lendloop-timestamp\"] }}.{{ $json.rawBody }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "lendloopFromConvex",
+          "name": "LendLoop: messages from Convex"
+        }
+      }
+    },
+    {
+      "id": "2d50567a-debd-5261-89a5-1ee0bcb4bea8",
+      "name": "Signed and recent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.signature === $json.headers[\"x-lendloop-signature\"] && Math.abs(Date.now() - Number($json.headers[\"x-lendloop-timestamp\"])) <= 300000 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d52aa703-6d3d-553f-a141-fe20eb69287a",
+      "name": "Read fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "key",
+              "name": "key",
+              "value": "={{ JSON.parse($json.rawBody).key }}",
+              "type": "string"
+            },
+            {
+              "id": "status",
+              "name": "status",
+              "value": "={{ JSON.parse($json.rawBody).status }}",
+              "type": "string"
+            },
+            {
+              "id": "recipientName",
+              "name": "recipientName",
+              "value": "={{ JSON.parse($json.rawBody).recipientName }}",
+              "type": "string"
+            },
+            {
+              "id": "toolName",
+              "name": "toolName",
+              "value": "={{ JSON.parse($json.rawBody).toolName }}",
+              "type": "string"
+            },
+            {
+              "id": "startDate",
+              "name": "startDate",
+              "value": "={{ JSON.parse($json.rawBody).startDate }}",
+              "type": "string"
+            },
+            {
+              "id": "endDate",
+              "name": "endDate",
+              "value": "={{ JSON.parse($json.rawBody).endDate }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f408cbfb-64b4-5d26-ac1d-d4cf955ecfef",
+      "name": "Write message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "key",
+              "name": "key",
+              "value": "={{ $json.key }}",
+              "type": "string"
+            },
+            {
+              "id": "subject",
+              "name": "subject",
+              "value": "={{ ({ pending: \"New request for \", approved: \"Approved: \", declined: \"Declined: \", cancelled: \"Request cancelled: \", returned: \"Returned: \" })[$json.status] + $json.toolName }}",
+              "type": "string"
+            },
+            {
+              "id": "text",
+              "name": "text",
+              "value": "=Hello {{ $json.recipientName }},\n\n{{ ({ pending: \"A neighbour asked to borrow your tool.\", approved: \"Your request was approved.\", declined: \"Your request was declined.\", cancelled: \"The borrower cancelled their request.\", returned: \"The owner marked your loan as returned. Thank you!\" })[$json.status] }}\n\nTool: {{ $json.toolName }}\nDates: {{ DateTime.fromISO($json.startDate).toFormat(\"d MMM yyyy\") }} to {{ DateTime.fromISO($json.endDate).toFormat(\"d MMM yyyy\") }}\n\nLendLoop",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "267ebe39-9b45-5394-83b7-3f316a0694fa",
+      "name": "Send message",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "lendloopSendMessage"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "key": "={{ $json.key }}",
+            "subject": "={{ $json.subject }}",
+            "text": "={{ $json.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "key",
+              "displayName": "key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ]
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "5a7ed08b-21a1-5615-99db-db534cb535b3",
+      "name": "Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1540,
+        -200
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "21cc670e-bf2f-5bf0-b2a6-3f95f81ceb2b",
+      "name": "Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "d94a62bd-9e37-5a01-aa44-ede13eac17c9",
+      "name": "Refused",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read exact body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read exact body": {
+      "main": [
+        [
+          {
+            "node": "Expected signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expected signature": {
+      "main": [
+        [
+          {
+            "node": "Signed and recent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signed and recent?": {
+      "main": [
+        [
+          {
+            "node": "Read fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read fields": {
+      "main": [
+        [
+          {
+            "node": "Write message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write message": {
+      "main": [
+        [
+          {
+            "node": "Send message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send message": {
+      "main": [
+        [
+          {
+            "node": "Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "lendloopErrors"
+  }
+}

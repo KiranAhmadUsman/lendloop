@@ -1,0 +1,57 @@
+# n8n plus Mailpit, a local inbox that catches every email. Nothing here can
+# reach a real person. Ports are open to this computer only.
+name: lendloop-n8n
+
+x-n8n: &n8n
+  image: docker.n8n.io/n8nio/n8n:2.49.9
+  volumes:
+    - n8n-data:/home/node/.n8n
+
+services:
+  # Runs once before n8n starts: loads the workflows and creates their
+  # credentials from .env. Only this container ever sees the shared secrets.
+  setup:
+    <<: *n8n
+    entrypoint: ["node", "/setup/import.mjs"]
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?run "npm run n8n:secrets" first}
+      CONVEX_TO_N8N_SECRET: ${CONVEX_TO_N8N_SECRET:?run "npm run n8n:secrets" first}
+      N8N_TO_CONVEX_SECRET: ${N8N_TO_CONVEX_SECRET:?run "npm run n8n:secrets" first}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./import.mjs:/setup/import.mjs:ro
+      - ./workflows:/setup/workflows:ro
+
+  n8n:
+    <<: *n8n
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      # The daily reminders run at 09:00 in this time zone.
+      GENERIC_TIMEZONE: ${TIMEZONE:-UTC}
+      # Finished runs hold names and tool names, so delete them after 3 days.
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "72"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      # Local http only. Remove this line when n8n is served over https.
+      N8N_SECURE_COOKIE: "false"
+    extra_hosts:
+      # Lets n8n reach Convex on this computer; Linux needs it spelled out.
+      - "host.docker.internal:host-gateway"
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  n8n-data:
